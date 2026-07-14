@@ -1,0 +1,7 @@
+data/   
+runs/
+*.cache
+*.pptx
+**/__pycache__/**
+.certs/
+.config/
