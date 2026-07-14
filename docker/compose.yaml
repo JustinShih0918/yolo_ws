@@ -1,0 +1,29 @@
+name: yolo_ws
+
+services:
+  yolo_ws:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        USER_UID: "${USER_UID:-1000}"
+        ULTRALYTICS: "${ULTRALYTICS:-YES}"
+        PYTORCH_INDEX_URL: "${PYTORCH_INDEX_URL:-}"
+        CLAUDE_CODE: "${CLAUDE_CODE:-YES}"
+        CODEX: "${CODEX:-YES}"
+    image: yolo-ws:latest
+    container_name: yolo_ws
+    init: true
+    stdin_open: true
+    tty: true
+    command: /bin/bash
+    working_dir: /workspace
+    shm_size: "8gb"
+    environment:
+      TZ: "${TZ:-Asia/Taipei}"
+      ROBOFLOW_API_KEY: "${ROBOFLOW_API_KEY:-}"
+      YOLO_CONFIG_DIR: /workspace/.config/Ultralytics
+    volumes:
+      - ..:/workspace
+    # Uncomment the next line if Docker Desktop is configured for NVIDIA GPU support.
+    # gpus: all
