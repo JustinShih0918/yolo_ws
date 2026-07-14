@@ -1,0 +1,153 @@
+"""Benchmark the raw frame -> crop+enhance -> YOLO detect inference pipeline.
+
+Measures three stages over a fixed number of frames (after a warmup period):
+
+    preprocess    load_grayscale + preprocess() only, no model
+    model         YOLO predict() only, on pre-computed crops
+    full_pipeline preprocess + predict, combined, per frame
+
+Usage
+-----
+    python3 scripts/benchmark_pipeline.py \\
+        --weights runs/detect/runs/train/pin_n_0702/weights/best.pt \\
+        --source data/raw/0702_n --n 200 --device 0
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+import time
+from pathlib import Path
+
+from container_runtime import configure_container_runtime
+from infer_pipeline import DEFAULT_METHOD, load_and_crop, run_detection
+
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--workspace-root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--weights", required=True, help="Path to a YOLO .pt model.")
+    parser.add_argument("--source", required=True, type=Path, help="Directory of raw frames, e.g. data/raw/0702_n.")
+    parser.add_argument("--method", default=DEFAULT_METHOD, help=f"Brightening method. Default: {DEFAULT_METHOD}")
+    parser.add_argument("--imgsz", type=int, default=192)
+    parser.add_argument("--conf", type=float, default=0.25)
+    parser.add_argument("--iou", type=float, default=0.7)
+    parser.add_argument("--device", default="0", help="Use '0' for GPU or 'cpu' for CPU fallback.")
+    parser.add_argument("--n", type=int, default=200, help="Number of timed frames per stage.")
+    parser.add_argument("--warmup", type=int, default=20, help="Untimed warmup frames before timing starts.")
+    parser.add_argument("--project", default="runs/benchmark")
+    parser.add_argument("--name", default=None, help="Defaults to a timestamp.")
+    return parser.parse_args()
+
+
+def iter_source_images(input_dir: Path) -> list[Path]:
+    return sorted(
+        path for path in input_dir.iterdir() if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES
+    )
+
+
+def select_frames(paths: list[Path], count: int) -> list[Path]:
+    """Return exactly `count` paths, cycling through `paths` if there aren't enough."""
+    if not paths:
+        return []
+    if len(paths) >= count:
+        return paths[:count]
+    repeats = (count // len(paths)) + 1
+    return (paths * repeats)[:count]
+
+
+def summarize(latencies_ms: list[float]) -> dict[str, float]:
+    ordered = sorted(latencies_ms)
+    n = len(ordered)
+    p95_index = min(n - 1, int(round(0.95 * (n - 1))))
+    total_s = sum(latencies_ms) / 1000.0
+    return {
+        "frames": n,
+        "mean_ms": statistics.mean(latencies_ms),
+        "median_ms": statistics.median(latencies_ms),
+        "p95_ms": ordered[p95_index],
+        "fps": n / total_s if total_s > 0 else float("inf"),
+    }
+
+
+def main() -> None:
+    args = parse_args()
+    workspace_root = args.workspace_root.resolve()
+    configure_container_runtime(workspace_root)
+
+    from ultralytics import YOLO
+
+    source_dir = args.source if args.source.is_absolute() else workspace_root / args.source
+    if not source_dir.is_dir():
+        raise SystemExit(f"Source directory does not exist: {source_dir}")
+
+    available = iter_source_images(source_dir)
+    if not available:
+        raise SystemExit(f"No image frames found in {source_dir}")
+
+    frames = select_frames(available, args.warmup + args.n)
+    warmup_frames = frames[: args.warmup]
+    timed_frames = frames[args.warmup :]
+
+    model = YOLO(args.weights)
+
+    for path in warmup_frames:
+        crop, _ = load_and_crop(path, method=args.method)
+        run_detection(model, crop, args.imgsz, args.conf, args.iou, args.device)
+
+    # Stage 1: preprocess only.
+    preprocess_latencies_ms: list[float] = []
+    crops = []
+    for path in timed_frames:
+        start = time.perf_counter()
+        crop, _ = load_and_crop(path, method=args.method)
+        preprocess_latencies_ms.append((time.perf_counter() - start) * 1000.0)
+        crops.append(crop)
+
+    # Stage 2: model only, on the crops computed above (isolates detector cost).
+    model_latencies_ms: list[float] = []
+    for crop in crops:
+        start = time.perf_counter()
+        run_detection(model, crop, args.imgsz, args.conf, args.iou, args.device)
+        model_latencies_ms.append((time.perf_counter() - start) * 1000.0)
+
+    # Stage 3: full pipeline, preprocess + detect combined per frame.
+    full_latencies_ms: list[float] = []
+    for path in timed_frames:
+        start = time.perf_counter()
+        crop, _ = load_and_crop(path, method=args.method)
+        run_detection(model, crop, args.imgsz, args.conf, args.iou, args.device)
+        full_latencies_ms.append((time.perf_counter() - start) * 1000.0)
+
+    results = {
+        "weights": str(args.weights),
+        "source": str(source_dir),
+        "method": args.method,
+        "imgsz": args.imgsz,
+        "device": args.device,
+        "warmup_frames": len(warmup_frames),
+        "timed_frames": len(timed_frames),
+        "preprocess": summarize(preprocess_latencies_ms),
+        "model": summarize(model_latencies_ms),
+        "full_pipeline": summarize(full_latencies_ms),
+    }
+
+    print(f"{'stage':<14}{'fps':>10}{'mean_ms':>10}{'median_ms':>12}{'p95_ms':>10}")
+    for stage in ("preprocess", "model", "full_pipeline"):
+        s = results[stage]
+        print(f"{stage:<14}{s['fps']:>10.1f}{s['mean_ms']:>10.2f}{s['median_ms']:>12.2f}{s['p95_ms']:>10.2f}")
+
+    name = args.name or time.strftime("%Y%m%d_%H%M%S")
+    out_dir = workspace_root / args.project / name
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / "results.json"
+    out_path.write_text(json.dumps(results, indent=2), encoding="utf-8")
+    print(f"Results written to {out_path}")
+
+
+if __name__ == "__main__":
+    main()
