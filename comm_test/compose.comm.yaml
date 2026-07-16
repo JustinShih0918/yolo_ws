@@ -1,0 +1,65 @@
+# Two-container communication benchmark: bridge / unix-socket / shm-file transports.
+#
+#   comm_receiver  yolo-ws:latest (Ubuntu) — decodes + preprocesses + infers
+#   comm_sender    comm-sender:latest (Alpine) — streams raw frame bytes only
+#
+# Both mount the repo at /workspace and share the `comm_shm` volume (used for the
+# unix socket file and the shm-file handoff). comm_sender has NET_ADMIN so it can
+# shape its own veth with `tc netem` for the emulated link profiles.
+#
+# For the tcp-host transport, use compose.comm.host.yaml instead (host networking
+# cannot coexist with a user-defined bridge on the same service).
+#
+#   docker compose -f comm_test/compose.comm.yaml up -d
+name: comm_test
+
+services:
+  comm_receiver:
+    image: yolo-ws:latest
+    container_name: comm_receiver
+    init: true
+    stdin_open: true
+    tty: true
+    command: /bin/bash
+    working_dir: /workspace
+    shm_size: "2gb"
+    environment:
+      TZ: "${TZ:-Asia/Taipei}"
+      YOLO_CONFIG_DIR: /workspace/.config/Ultralytics
+    volumes:
+      - ..:/workspace
+      - comm_shm:/shm
+    networks:
+      - comm_net
+
+  comm_sender:
+    build:
+      context: .
+      dockerfile: Dockerfile.sender
+    image: comm-sender:latest
+    container_name: comm_sender
+    init: true
+    stdin_open: true
+    tty: true
+    command: /bin/sh
+    working_dir: /workspace
+    # Required so `tc netem` can shape this container's egress veth.
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - ..:/workspace
+      - comm_shm:/shm
+    networks:
+      - comm_net
+    depends_on:
+      - comm_receiver
+
+networks:
+  comm_net:
+    driver: bridge
+
+volumes:
+  # A regular named volume, genuinely shared across both containers (a tmpfs
+  # named volume would NOT be shared). Back it with tmpfs on native Linux for a
+  # true in-RAM floor; on Docker Desktop it lives in the Linux VM filesystem.
+  comm_shm:
