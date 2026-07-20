@@ -8,7 +8,7 @@ Measures three stages over a fixed number of frames (after a warmup period):
 
 Usage
 -----
-    python3 scripts/benchmark_pipeline.py \\
+    python3 scripts/inference/benchmark_pipeline.py \\
         --weights runs/detect/runs/train/pin_n_0702/weights/best.pt \\
         --source data/raw/0702_n --n 200 --device 0
 """
@@ -18,18 +18,23 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
+import sys
 import time
 from pathlib import Path
 
-from container_runtime import configure_container_runtime
-from infer_pipeline import DEFAULT_METHOD, load_and_crop, run_detection
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from runtime.container_runtime import configure_container_runtime  # noqa: E402
+from infer_pipeline import DEFAULT_METHOD, load_and_crop, run_detection  # noqa: E402
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--workspace-root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--workspace-root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--weights", required=True, help="Path to a YOLO .pt model.")
     parser.add_argument("--source", required=True, type=Path, help="Directory of raw frames, e.g. data/raw/0702_n.")
     parser.add_argument("--method", default=DEFAULT_METHOD, help=f"Brightening method. Default: {DEFAULT_METHOD}")

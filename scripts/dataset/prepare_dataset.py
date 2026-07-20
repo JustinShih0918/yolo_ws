@@ -1,3 +1,5 @@
+"""Validate a YOLO dataset layout and regenerate its dataset YAML."""
+
 from __future__ import annotations
 
 import argparse
@@ -46,7 +48,7 @@ def create_background_labels(layout: DatasetLayout) -> int:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Resolve the current train/val/test layout and write dataset.yaml.")
-    parser.add_argument("--workspace-root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--workspace-root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--data-root", type=Path, default=Path("data"))
     parser.add_argument("--dataset", default=None, help="Project-name folder under data-root (data/<dataset>/...).")
     parser.add_argument("--output", type=Path, default=None, help="Where to write dataset.yaml (defaults per dataset).")

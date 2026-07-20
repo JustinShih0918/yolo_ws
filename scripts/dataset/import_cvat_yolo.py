@@ -1,3 +1,5 @@
+"""Import a CVAT YOLO export into a prepared workspace dataset."""
+
 from __future__ import annotations
 
 import argparse

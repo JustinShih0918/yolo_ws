@@ -1,20 +1,27 @@
+"""Run YOLO inference for deployment targets."""
+
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
-from container_runtime import configure_container_runtime
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from runtime.container_runtime import configure_container_runtime  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run YOLO inference for deployment targets.")
-    parser.add_argument("--workspace-root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--workspace-root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--weights", required=True, help="Path to a YOLO .pt model.")
     parser.add_argument("--source", required=True, help="Image, directory, video file, stream URL, or camera index.")
     parser.add_argument("--imgsz", type=int, default=192)
     parser.add_argument("--conf", type=float, default=0.25)
     parser.add_argument("--iou", type=float, default=0.7)
-    parser.add_argument("--device", default="0", help="Use '0' for Jetson GPU or 'cpu' for CPU fallback.")
+    parser.add_argument("--device", default="0", help="Use '0' for the first GPU or 'cpu' for CPU fallback.")
     parser.add_argument("--project", default="runs/deploy")
     parser.add_argument("--name", default="predict")
     parser.add_argument("--exist-ok", action=argparse.BooleanOptionalAction, default=True)

@@ -1,10 +1,16 @@
+"""Evaluate a trained YOLO detector on the configured validation split."""
+
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
-from container_runtime import configure_container_runtime
-from yolo_project import (
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from dataset.yolo_project import (  # noqa: E402
     load_dataset_layout,
     resolve_data_root,
     resolve_dataset_yaml_path,
@@ -12,11 +18,12 @@ from yolo_project import (
     summarize_layout,
     write_dataset_yaml,
 )
+from runtime.container_runtime import configure_container_runtime  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run YOLO validation on the configured validation split.")
-    parser.add_argument("--workspace-root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--workspace-root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--data-root", type=Path, default=Path("data"))
     parser.add_argument("--dataset", default=None, help="Project-name folder under data-root (data/<dataset>/...).")
     parser.add_argument("--data", type=Path, default=None, help="dataset.yaml to write/use (defaults per dataset).")

@@ -1,3 +1,5 @@
+"""Shared dataset layout helpers for the dataset and training commands."""
+
 from __future__ import annotations
 
 import ast

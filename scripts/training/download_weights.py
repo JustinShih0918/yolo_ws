@@ -1,10 +1,17 @@
+"""Download pretrained Ultralytics checkpoints into the workspace cache."""
+
 from __future__ import annotations
 
 import argparse
 import shutil
+import sys
 from pathlib import Path
 
-from container_runtime import configure_container_runtime
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from runtime.container_runtime import configure_container_runtime  # noqa: E402
 
 
 DEFAULT_MODELS = [
@@ -34,7 +41,7 @@ def main() -> None:
     args = parse_args()
     output_dir = args.output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
-    runtime = configure_container_runtime(Path(__file__).resolve().parents[1])
+    runtime = configure_container_runtime(Path(__file__).resolve().parents[2])
 
     from ultralytics import YOLO
 

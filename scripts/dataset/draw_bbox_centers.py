@@ -1,3 +1,5 @@
+"""Visualize bounding-box centers in a prepared YOLO dataset."""
+
 from __future__ import annotations
 
 import argparse
@@ -8,7 +10,7 @@ from yolo_project import IMAGE_EXTENSIONS, load_dataset_layout, resolve_data_roo
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Draw YOLO bounding box centers onto dataset images.")
-    parser.add_argument("--workspace-root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--workspace-root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--data-root", type=Path, default=Path("data"))
     parser.add_argument("--dataset", default=None, help="Project-name folder under data-root (data/<dataset>/...).")
     parser.add_argument("--split", choices=["train", "val", "test"], default="val")

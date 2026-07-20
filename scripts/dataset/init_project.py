@@ -1,3 +1,5 @@
+"""Create the standard folder layout for a YOLO dataset project."""
+
 from __future__ import annotations
 
 import argparse
@@ -15,7 +17,7 @@ def parse_args() -> argparse.Namespace:
         description="Create the data/<project>/{train,val,test}/{images,labels} folder structure for a new dataset."
     )
     parser.add_argument("dataset", help="Project name. Creates data/<dataset>/...")
-    parser.add_argument("--workspace-root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--workspace-root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--data-root", type=Path, default=Path("data"))
     parser.add_argument(
         "--names",
@@ -35,7 +37,7 @@ def build_data_yaml(names: list[str]) -> str:
     lines = [
         "# Class metadata for this project.",
         "# Edit names as needed, add your images/labels, then run:",
-        "#   python3 scripts/prepare_dataset.py --dataset <project>",
+        "#   python3 scripts/dataset/prepare_dataset.py --dataset <project>",
         "path: .",
         "train: train/images",
         "val: val/images",
@@ -74,8 +76,11 @@ def main() -> None:
     print(f"Created {created} new folder(s); classes: {', '.join(args.names)}")
     print("Next steps:")
     print(f"  1. Put images/labels under data/{args.dataset}/train/{{images,labels}} (and val/test).")
-    print(f"  2. python3 scripts/prepare_dataset.py --dataset {args.dataset}")
-    print(f"  3. python3 scripts/train_yolo.py --dataset {args.dataset} --model models/pretrained/yolo26n.pt")
+    print(f"  2. python3 scripts/dataset/prepare_dataset.py --dataset {args.dataset}")
+    print(
+        f"  3. python3 scripts/training/train_yolo.py --dataset {args.dataset} "
+        "--model models/pretrained/yolo26n.pt"
+    )
 
 
 if __name__ == "__main__":

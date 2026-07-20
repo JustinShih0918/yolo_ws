@@ -1,3 +1,5 @@
+"""Print container runtime environment variables as shell exports."""
+
 from __future__ import annotations
 
 import shlex
@@ -7,7 +9,7 @@ from container_runtime import configure_container_runtime
 
 
 def main() -> None:
-    workspace_root = Path(__file__).resolve().parents[1]
+    workspace_root = Path(__file__).resolve().parents[2]
     runtime = configure_container_runtime(workspace_root)
 
     for key in [

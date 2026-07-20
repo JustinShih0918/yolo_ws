@@ -76,7 +76,7 @@ Create the folder structure for a new project (makes
 `data/<project>/{train,val,test}/{images,labels}` and a starter `data.yaml`):
 
 ```bash
-python3 scripts/init_project.py pin_f --names pin
+python3 scripts/dataset/init_project.py pin_f --names pin
 ```
 
 Then drop your images and YOLO label `.txt` files into the matching
@@ -86,7 +86,7 @@ Refresh `dataset.yaml` from the current folder layout (add `--dataset <project>`
 target `data/<project>`):
 
 ```bash
-python3 scripts/prepare_dataset.py --dataset pin_f
+python3 scripts/dataset/prepare_dataset.py --dataset pin_f
 ```
 
 If some images are background samples (no objects) and therefore have no label file,
@@ -95,15 +95,15 @@ An empty label file is how YOLO marks an image as background. Run this before
 splitting so `split_dataset.py` finds a label for every image:
 
 ```bash
-python3 scripts/prepare_dataset.py --dataset pin_f --fill-background-labels
+python3 scripts/dataset/prepare_dataset.py --dataset pin_f --fill-background-labels
 ```
 
 Split a prepared training set into validation and test sets:
 
 ```bash
-python3 scripts/split_dataset.py --dataset pin_f --val-ratio 0.1 --test-ratio 0.1
-python3 scripts/split_dataset.py --dataset pin_f --val-ratio 0.1 --test-ratio 0.1 --execute
-python3 scripts/prepare_dataset.py --dataset pin_f
+python3 scripts/dataset/split_dataset.py --dataset pin_f --val-ratio 0.1 --test-ratio 0.1
+python3 scripts/dataset/split_dataset.py --dataset pin_f --val-ratio 0.1 --test-ratio 0.1 --execute
+python3 scripts/dataset/prepare_dataset.py --dataset pin_f
 ```
 
 The first command is a **dry run** — it only prints the plan and moves nothing.
@@ -118,26 +118,26 @@ some images are background samples with no objects, give them empty label files 
 Import a CVAT YOLO export after you place or locate the raw images:
 
 ```bash
-python3 scripts/import_cvat_yolo.py --dataset pin_f --export-root tmp --images-source /path/to/raw/images --execute
-python3 scripts/prepare_dataset.py --dataset pin_f
+python3 scripts/dataset/import_cvat_yolo.py --dataset pin_f --export-root tmp --images-source /path/to/raw/images --execute
+python3 scripts/dataset/prepare_dataset.py --dataset pin_f
 ```
 
 If the export intentionally includes background images with no objects, you can write empty label files for them during import:
 
 ```bash
-python3 scripts/import_cvat_yolo.py --dataset pin_f --export-root tmp --images-source /path/to/raw/images --execute --write-empty-labels-for-missing
+python3 scripts/dataset/import_cvat_yolo.py --dataset pin_f --export-root tmp --images-source /path/to/raw/images --execute --write-empty-labels-for-missing
 ```
 
 Download pretrained weights:
 
 ```bash
-python3 scripts/download_weights.py
+python3 scripts/training/download_weights.py
 ```
 
 Download specific checkpoints:
 
 ```bash
-python3 scripts/download_weights.py --models yolo26n.pt yolov8n.pt yolov8s.pt
+python3 scripts/training/download_weights.py --models yolo26n.pt yolov8n.pt yolov8s.pt
 ```
 
 Downloaded checkpoints are copied into:
@@ -150,13 +150,13 @@ models/
 Train with YOLO26:
 
 ```bash
-python3 scripts/train_yolo.py --dataset pin_f --model models/pretrained/yolo26n.pt --epochs 100 --imgsz 192 --batch 16 --name pin_experiment
+python3 scripts/training/train_yolo.py --dataset pin_f --model models/pretrained/yolo26n.pt --epochs 100 --imgsz 192 --batch 16 --name pin_experiment
 ```
 
 Train with YOLOv8:
 
 ```bash
-python3 scripts/train_yolo.py --dataset pin_f --model models/pretrained/yolov8n.pt --epochs 100 --imgsz 192 --batch 16 --name pin_v8_experiment
+python3 scripts/training/train_yolo.py --dataset pin_f --model models/pretrained/yolov8n.pt --epochs 100 --imgsz 192 --batch 16 --name pin_v8_experiment
 ```
 
 Validate (use the same `--imgsz` you trained with, or detections collapse). By
@@ -164,13 +164,13 @@ default the results are written next to the model, at
 `runs/train/pin_experiment/val`:
 
 ```bash
-python3 scripts/validate_yolo.py --dataset pin_f --weights runs/train/pin_experiment/weights/best.pt --imgsz 192
+python3 scripts/training/validate_yolo.py --dataset pin_f --weights runs/train/pin_experiment/weights/best.pt --imgsz 192
 ```
 
 Test (results land in `runs/train/pin_experiment/test`):
 
 ```bash
-python3 scripts/test_yolo.py --dataset pin_f --weights runs/train/pin_experiment/weights/best.pt --imgsz 192
+python3 scripts/training/test_yolo.py --dataset pin_f --weights runs/train/pin_experiment/weights/best.pt --imgsz 192
 ```
 
 Override the output location with `--project`/`--name` if you want them elsewhere.

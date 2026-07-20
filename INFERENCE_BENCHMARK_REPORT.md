@@ -1,7 +1,7 @@
 # Inference Pipeline Benchmark Report
 
 Date: 2026-07-14
-Author: automated test run via `scripts/benchmark_pipeline.py`
+Author: automated test run via `scripts/inference/benchmark_pipeline.py`
 
 ## 1. Objective
 
@@ -17,7 +17,7 @@ trained on crop+enhance output, not raw full frames — see
 
 ## 2. What Was Tested
 
-**Pipeline under test** (`scripts/infer_pipeline.py`):
+**Pipeline under test** (`scripts/inference/infer_pipeline.py`):
 
 ```
 raw grayscale frame
@@ -29,7 +29,7 @@ raw grayscale frame
   -> YOLO.predict()                    # pin detection on the 180x180 crop, imgsz=192
 ```
 
-**Test harness** (`scripts/benchmark_pipeline.py`):
+**Test harness** (`scripts/inference/benchmark_pipeline.py`):
 
 - Loads frames from a `data/raw/<session>` directory.
 - Runs `--warmup 10` untimed frames first (model load / lazy CUDA-or-CPU init,
@@ -47,7 +47,7 @@ raw grayscale frame
 
 **Command run:**
 ```bash
-docker exec yolo_ws bash -lc "cd /workspace && python3 scripts/benchmark_pipeline.py \
+docker exec yolo_ws bash -lc "cd /workspace && python3 scripts/inference/benchmark_pipeline.py \
   --weights runs/detect/runs/train/pin_n_0702/weights/best.pt \
   --source data/raw/0702_n --n 100 --warmup 10 --device cpu --name cpu_test"
 ```
@@ -108,9 +108,8 @@ Raw numbers are machine-readable at
 
 - **CPU-only result.** No GPU was passed through to the `yolo_ws` container for
   this run, so these numbers represent a CPU floor, not the expected
-  deployment performance. Re-running with `--device 0` on a GPU-enabled
-  container/host (or on the target Jetson hardware) is needed for a
-  production-relevant number — see `JETSON_NANO_DEPLOY.md`.
+  deployment performance. Re-running with `--device 0` on the target
+  GPU-enabled container or host is needed for a production-relevant number.
 - **Full pipeline > preprocess + model.** Mean full-pipeline latency
   (68.4 ms) is noticeably higher than the sum of the isolated stages
   (36.6 + 22.4 = 59.0 ms), and its p95 (149 ms) is far above its mean. This
@@ -128,13 +127,13 @@ Raw numbers are machine-readable at
   raw session (`0702_n`) were tested. The other three enhancement methods
   (`region_norm`, `gamma`, `clahe`) and the four larger `0707_n_part*`
   sessions were not benchmarked in this run; `--method` and `--source` are
-  both CLI flags on `scripts/benchmark_pipeline.py` if that comparison is
+  both CLI flags on `scripts/inference/benchmark_pipeline.py` if that comparison is
   wanted later.
 
 ## 7. Evidence / Reproducibility
 
-- Benchmark script: [`scripts/benchmark_pipeline.py`](scripts/benchmark_pipeline.py)
-- Pipeline module under test: [`scripts/infer_pipeline.py`](scripts/infer_pipeline.py)
+- Benchmark script: [`scripts/inference/benchmark_pipeline.py`](scripts/inference/benchmark_pipeline.py)
+- Pipeline module under test: [`scripts/inference/infer_pipeline.py`](scripts/inference/infer_pipeline.py)
 - Preprocessing core: [`scripts/preprocess/preprocess.py`](scripts/preprocess/preprocess.py)
 - Raw results file: `runs/benchmark/cpu_test/results.json`
 - Model checkpoint: `runs/detect/runs/train/pin_n_0702/weights/best.pt`
@@ -146,12 +145,12 @@ To reproduce or extend:
 ```bash
 docker exec -it yolo_ws bash
 cd /workspace
-python3 scripts/benchmark_pipeline.py \
+python3 scripts/inference/benchmark_pipeline.py \
   --weights runs/detect/runs/train/pin_n_0702/weights/best.pt \
   --source data/raw/0702_n \
   --n 100 --warmup 10 --device cpu --name cpu_test
 # GPU run (once a GPU is passed through to the container):
-python3 scripts/benchmark_pipeline.py \
+python3 scripts/inference/benchmark_pipeline.py \
   --weights runs/detect/runs/train/pin_n_0702/weights/best.pt \
   --source data/raw/0702_n \
   --n 200 --warmup 20 --device 0 --name gpu_test

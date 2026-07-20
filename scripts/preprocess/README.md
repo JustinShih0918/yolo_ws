@@ -50,7 +50,7 @@ Dependencies: `opencv-python` (cv2), `numpy`, `Pillow` (PIL) — already install
 
 - **`draw_filename_boxes.py`** — a debugging/visualization tool that brightens full frames and overlays the crop window and hole center, to sanity-check the offset/crop geometry.
 
-- **`scripts/infer_pipeline.py`** (one level up, not in this folder) — the shared crop+enhance+detect inference entry point that reuses `preprocess()` from here plus a loaded YOLO model. Used by `scripts/benchmark_pipeline.py`.
+- **`scripts/inference/infer_pipeline.py`** — the shared crop+enhance+detect entry point that reuses `preprocess()` from here plus a loaded YOLO model. Used by `scripts/inference/benchmark_pipeline.py`.
 
 ### Key domain concepts (these tie the scripts together)
 

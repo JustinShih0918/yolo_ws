@@ -1,3 +1,5 @@
+"""Split paired training images and labels into validation and test sets."""
+
 from __future__ import annotations
 
 import argparse

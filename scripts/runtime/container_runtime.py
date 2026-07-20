@@ -1,3 +1,5 @@
+"""Configure writable Ultralytics state and certificate environment variables."""
+
 from __future__ import annotations
 
 import os

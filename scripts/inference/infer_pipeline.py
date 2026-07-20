@@ -2,7 +2,7 @@
 
 Mirrors the training pipeline: raw grayscale frame -> preprocess() (fixed crop +
 brightening, from scripts/preprocess/preprocess.py) -> YOLO detect on the crop.
-Used by scripts/benchmark_pipeline.py and any future live-deployment CLI.
+Used by scripts/inference/benchmark_pipeline.py and live-deployment commands.
 
 The crop center normally comes from an upstream detector; since that stage isn't
 built yet, load_and_crop() falls back to the filename-encoded ground-truth center
@@ -17,7 +17,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-_PREPROCESS_DIR = Path(__file__).resolve().parent / "preprocess"
+_PREPROCESS_DIR = Path(__file__).resolve().parents[1] / "preprocess"
 if str(_PREPROCESS_DIR) not in sys.path:
     sys.path.insert(0, str(_PREPROCESS_DIR))
 
