@@ -7,3 +7,6 @@ runs/
 .config/
 **/payloads/**
 reports/
+py39/**
+*.7z
+.venv/**

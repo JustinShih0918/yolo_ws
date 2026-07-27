@@ -22,8 +22,9 @@ import change_data_type as change_data_type_module  # noqa: E402
 import test_yolo as test_yolo_module  # noqa: E402
 from init_project import initialize_project  # noqa: E402
 from mix_dataset import mix_projects  # noqa: E402
+from partition_project import partition_project  # noqa: E402
 from split_dataset import split_project  # noqa: E402
-from workflow import project_paths, resolve_weights  # noqa: E402
+from workflow import DATA_FOLDERS, project_paths, resolve_weights  # noqa: E402
 
 
 def write_dummy(path: Path, content: bytes = b"image") -> None:
@@ -182,6 +183,60 @@ class WorkflowTest(unittest.TestCase):
                 ["ratio_source_a", "ratio_source_b"],
                 ratios=[0.1, 1.1],
             )
+
+    def test_partition_project_dry_run_and_execute(self) -> None:
+        source_paths = self.create_project("partition_source")
+        stems = [f"image_{index:02d}" for index in range(5)]
+        empty_stems = ["image_00_empty01", "image_03_empty01"]
+        self.add_pairs("partition_source", stems)
+        for stem in stems:
+            write_dummy(source_paths.raw / f"{stem}.jpg", stem.encode())
+            write_dummy(source_paths.crop_enhance / f"{stem}.png", stem.encode() + b"-enhance")
+        for stem in empty_stems:
+            write_dummy(source_paths.crop / f"{stem}.png", stem.encode() + b"-empty")
+            write_dummy(source_paths.crop_enhance / f"{stem}.png", stem.encode() + b"-empty-enhance")
+
+        ordered_stems = sorted(stems + empty_stems)
+        expected = {
+            "partition_source_part1": ordered_stems[:3],
+            "partition_source_part2": ordered_stems[3:6],
+            "partition_source_part3": ordered_stems[6:],
+        }
+        source_stems_by_folder = {
+            folder: {path.stem for path in getattr(source_paths, folder).iterdir()}
+            for folder in DATA_FOLDERS
+        }
+        self.assertEqual(partition_project(self.workspace, "partition_source", 3), expected)
+        for destination in expected:
+            paths = project_paths(self.workspace, destination)
+            self.assertFalse(paths.data.exists())
+            self.assertFalse(paths.runs.exists())
+
+        self.assertEqual(
+            partition_project(self.workspace, "partition_source", 3, execute=True),
+            expected,
+        )
+        self.assertEqual(len(list(source_paths.raw.iterdir())), len(stems))
+        for destination, assigned_stems in expected.items():
+            paths = project_paths(self.workspace, destination)
+            for folder in DATA_FOLDERS:
+                actual = {path.stem for path in getattr(paths, folder).iterdir()}
+                self.assertEqual(actual, set(assigned_stems) & source_stems_by_folder[folder])
+            self.assertTrue(paths.data_yaml.is_file())
+            self.assertTrue(paths.runs.is_dir())
+
+        with self.assertRaisesRegex(FileExistsError, "already exists"):
+            partition_project(self.workspace, "partition_source", 3)
+
+    def test_partition_project_rejects_invalid_size_and_orphan_files(self) -> None:
+        paths = self.create_project("partition_invalid")
+        write_dummy(paths.raw / "image.jpg")
+        with self.assertRaisesRegex(ValueError, "greater than zero"):
+            partition_project(self.workspace, "partition_invalid", 0)
+
+        (paths.labels / "orphan.txt").write_text("", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "without images"):
+            partition_project(self.workspace, "partition_invalid", 1)
 
     def test_change_type_preserves_split_and_labels(self) -> None:
         paths = self.create_project("types")
