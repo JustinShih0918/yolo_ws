@@ -1,126 +1,212 @@
-"""Split paired training images and labels into validation and test sets."""
+"""Create a deterministic random YOLO split from one project image folder."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import random
 import shutil
+import sys
 from pathlib import Path
 
-from yolo_project import IMAGE_EXTENSIONS
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from workflow import (  # noqa: E402
+    IMAGE_EXTENSIONS,
+    SPLITS,
+    create_staging_directory,
+    default_workspace_root,
+    index_by_stem,
+    install_directories,
+    parse_names,
+    require_project,
+    write_data_yaml,
+)
+
+
+# User-adjustable split defaults. CLI flags may override these values.
+DEFAULT_IMAGE_TYPE = "crop_enhance"
+DEFAULT_LABEL_IMAGE_TYPE = "crop_enhance"
+DEFAULT_VAL_RATIO = 0.1
+DEFAULT_TEST_RATIO = 0.1
+DEFAULT_SEED = 42
+
+
+def image_size(path: Path) -> tuple[int, int]:
+    from PIL import Image
+
+    with Image.open(path) as image:
+        return image.size
+
+
+def validate_geometry(
+    selected: dict[str, Path],
+    label_basis: dict[str, Path],
+    image_type: str,
+    label_image_type: str,
+) -> None:
+    if image_type == label_image_type:
+        return
+    missing_basis = sorted(selected.keys() - label_basis.keys())
+    if missing_basis:
+        raise ValueError(
+            f"Cannot validate label geometry: {len(missing_basis)} stem(s) are missing from "
+            f"the declared label image type {label_image_type!r}; examples: {missing_basis[:10]}"
+        )
+    mismatches = [
+        stem
+        for stem, image_path in selected.items()
+        if image_size(image_path) != image_size(label_basis[stem])
+    ]
+    if mismatches:
+        raise ValueError(
+            f"Image type {image_type!r} has different dimensions from label basis "
+            f"{label_image_type!r} for {len(mismatches)} image(s); examples: {mismatches[:10]}"
+        )
+
+
+def build_assignments(stems: list[str], val_ratio: float, test_ratio: float, seed: int) -> dict[str, list[str]]:
+    shuffled = sorted(stems)
+    random.Random(seed).shuffle(shuffled)
+    test_count = int(len(shuffled) * test_ratio)
+    val_count = int(len(shuffled) * val_ratio)
+    return {
+        "test": shuffled[:test_count],
+        "val": shuffled[test_count : test_count + val_count],
+        "train": shuffled[test_count + val_count :],
+    }
+
+
+def validate_ratios(val_ratio: float, test_ratio: float) -> None:
+    if val_ratio < 0 or test_ratio < 0:
+        raise ValueError("Validation and test ratios must be non-negative")
+    if val_ratio + test_ratio >= 1:
+        raise ValueError("Validation ratio plus test ratio must be less than one")
+
+
+def split_project(
+    workspace_root: Path,
+    project: str,
+    image_type: str = DEFAULT_IMAGE_TYPE,
+    label_image_type: str = DEFAULT_LABEL_IMAGE_TYPE,
+    val_ratio: float = DEFAULT_VAL_RATIO,
+    test_ratio: float = DEFAULT_TEST_RATIO,
+    seed: int = DEFAULT_SEED,
+    allow_missing_labels_as_background: bool = False,
+    execute: bool = False,
+) -> dict[str, list[str]]:
+    validate_ratios(val_ratio, test_ratio)
+    paths = require_project(workspace_root, project)
+    source_dir = paths.image_folder(image_type)
+    label_basis_dir = paths.image_folder(label_image_type)
+    images = index_by_stem(source_dir, IMAGE_EXTENSIONS)
+    if not images:
+        raise FileNotFoundError(f"No images found in {source_dir}")
+    labels = index_by_stem(paths.labels, {".txt"})
+    missing_labels = sorted(images.keys() - labels.keys())
+    orphan_labels = sorted(labels.keys() - images.keys())
+    if orphan_labels:
+        raise ValueError(
+            f"Found {len(orphan_labels)} label(s) without {image_type} images; examples: {orphan_labels[:10]}"
+        )
+    if missing_labels and not allow_missing_labels_as_background:
+        raise ValueError(
+            f"Found {len(missing_labels)} image(s) without labels; examples: {missing_labels[:10]}. "
+            "Use --allow-missing-labels-as-background only for confirmed negative images."
+        )
+
+    label_basis = index_by_stem(label_basis_dir, IMAGE_EXTENSIONS)
+    validate_geometry(images, label_basis, image_type, label_image_type)
+    assignments = build_assignments(list(images), val_ratio, test_ratio, seed)
+
+    print(f"Project: {project}")
+    print(f"Image type: {image_type}; label basis: {label_image_type}")
+    print(f"Paired/labeled: {len(images) - len(missing_labels)}; backgrounds to create: {len(missing_labels)}")
+    for split in SPLITS:
+        print(f"{split}: {len(assignments[split])}")
+    print("Mode: execute" if execute else "Mode: dry run (pass --execute to rebuild the dataset)")
+    if not execute:
+        return assignments
+
+    names = parse_names(paths.data_yaml)
+    stage_root = create_staging_directory(paths.data, "dataset-stage")
+    try:
+        write_data_yaml(stage_root / "data.yaml", paths.name, names)
+        manifest_files: list[dict[str, str]] = []
+        for split in SPLITS:
+            images_dir = stage_root / split / "images"
+            labels_dir = stage_root / split / "labels"
+            images_dir.mkdir(parents=True)
+            labels_dir.mkdir(parents=True)
+            for stem in assignments[split]:
+                image_source = images[stem]
+                image_target = images_dir / image_source.name
+                label_target = labels_dir / f"{stem}.txt"
+                shutil.copy2(image_source, image_target)
+                if stem in labels:
+                    shutil.copy2(labels[stem], label_target)
+                else:
+                    label_target.write_text("", encoding="utf-8")
+                manifest_files.append(
+                    {
+                        "stem": stem,
+                        "split": split,
+                        "image": image_source.name,
+                        "label": label_target.name,
+                    }
+                )
+
+        manifest = {
+            "version": 1,
+            "project": paths.name,
+            "image_type": image_type,
+            "label_image_type": label_image_type,
+            "val_ratio": val_ratio,
+            "test_ratio": test_ratio,
+            "seed": seed,
+            "counts": {split: len(assignments[split]) for split in SPLITS},
+            "background_labels_created": len(missing_labels),
+            "files": manifest_files,
+        }
+        (stage_root / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        install_directories({paths.dataset: stage_root})
+    except Exception:
+        shutil.rmtree(stage_root, ignore_errors=True)
+        raise
+
+    print(f"Dataset rebuilt at {paths.dataset}")
+    return assignments
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Split paired train images and labels into validation and test folders."
-    )
-    parser.add_argument("--data-root", type=Path, default=Path("data"))
-    parser.add_argument("--dataset", default=None, help="Project-name folder under data-root (data/<dataset>/...).")
-    parser.add_argument("--train-split", default="train")
-    parser.add_argument("--val-split", default="val")
-    parser.add_argument("--test-split", default="test")
-    parser.add_argument("--val-ratio", type=float, default=0.1)
-    parser.add_argument("--test-ratio", type=float, default=0.1)
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--copy", action="store_true", help="Copy files instead of moving them out of train.")
-    parser.add_argument(
-        "--allow-nonempty-dest",
-        action="store_true",
-        help="Allow val/test folders that already contain files.",
-    )
-    parser.add_argument("--execute", action="store_true", help="Apply the split instead of printing a plan.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("project")
+    parser.add_argument("--image-type", default=DEFAULT_IMAGE_TYPE)
+    parser.add_argument("--label-image-type", default=DEFAULT_LABEL_IMAGE_TYPE)
+    parser.add_argument("--val-ratio", type=float, default=DEFAULT_VAL_RATIO)
+    parser.add_argument("--test-ratio", type=float, default=DEFAULT_TEST_RATIO)
+    parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    parser.add_argument("--allow-missing-labels-as-background", action="store_true")
+    parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--workspace-root", type=Path, default=default_workspace_root())
     return parser.parse_args()
-
-
-def collect_train_pairs(images_dir: Path, labels_dir: Path) -> list[tuple[Path, Path]]:
-    labels_by_stem = {path.stem: path for path in labels_dir.glob("*.txt")}
-    pairs: list[tuple[Path, Path]] = []
-
-    for image_path in sorted(path for path in images_dir.iterdir() if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS):
-        label_path = labels_by_stem.get(image_path.stem)
-        if label_path is None:
-            raise FileNotFoundError(f"Missing label for train image: {image_path.name}")
-        pairs.append((image_path, label_path))
-
-    return pairs
-
-
-def ensure_empty_or_missing(directory: Path, allow_nonempty: bool) -> None:
-    if not directory.exists():
-        return
-    if allow_nonempty:
-        return
-    if any(directory.iterdir()):
-        raise ValueError(f"Destination directory is not empty: {directory}")
-
-
-def move_or_copy_pair(image_path: Path, label_path: Path, destination_images_dir: Path, destination_labels_dir: Path, copy_files: bool) -> None:
-    image_target = destination_images_dir / image_path.name
-    label_target = destination_labels_dir / label_path.name
-    if copy_files:
-        shutil.copy2(image_path, image_target)
-        shutil.copy2(label_path, label_target)
-        return
-
-    shutil.move(str(image_path), image_target)
-    shutil.move(str(label_path), label_target)
 
 
 def main() -> None:
     args = parse_args()
-
-    if args.val_ratio < 0 or args.test_ratio < 0:
-        raise ValueError("Split ratios must be non-negative")
-    if args.val_ratio + args.test_ratio >= 1:
-        raise ValueError("val-ratio + test-ratio must be less than 1")
-
-    data_root = (args.data_root / args.dataset if args.dataset else args.data_root).resolve()
-    train_images_dir = data_root / args.train_split / "images"
-    train_labels_dir = data_root / args.train_split / "labels"
-    val_images_dir = data_root / args.val_split / "images"
-    val_labels_dir = data_root / args.val_split / "labels"
-    test_images_dir = data_root / args.test_split / "images"
-    test_labels_dir = data_root / args.test_split / "labels"
-
-    if not train_images_dir.exists() or not train_labels_dir.exists():
-        raise FileNotFoundError("Train images/labels directories were not found")
-
-    ensure_empty_or_missing(val_images_dir, args.allow_nonempty_dest)
-    ensure_empty_or_missing(val_labels_dir, args.allow_nonempty_dest)
-    ensure_empty_or_missing(test_images_dir, args.allow_nonempty_dest)
-    ensure_empty_or_missing(test_labels_dir, args.allow_nonempty_dest)
-
-    pairs = collect_train_pairs(train_images_dir, train_labels_dir)
-    total = len(pairs)
-
-    shuffled_pairs = pairs[:]
-    random.Random(args.seed).shuffle(shuffled_pairs)
-
-    val_count = int(total * args.val_ratio)
-    test_count = int(total * args.test_ratio)
-    val_pairs = shuffled_pairs[:val_count]
-    test_pairs = shuffled_pairs[val_count : val_count + test_count]
-
-    print(f"Train pairs available: {total}")
-    print(f"Validation pairs to {'copy' if args.copy else 'move'}: {len(val_pairs)}")
-    print(f"Test pairs to {'copy' if args.copy else 'move'}: {len(test_pairs)}")
-    print(f"Train pairs remaining after split: {total - len(val_pairs) - len(test_pairs) if not args.copy else total}")
-
-    if not args.execute:
-        return
-
-    val_images_dir.mkdir(parents=True, exist_ok=True)
-    val_labels_dir.mkdir(parents=True, exist_ok=True)
-    test_images_dir.mkdir(parents=True, exist_ok=True)
-    test_labels_dir.mkdir(parents=True, exist_ok=True)
-
-    for image_path, label_path in val_pairs:
-        move_or_copy_pair(image_path, label_path, val_images_dir, val_labels_dir, args.copy)
-    for image_path, label_path in test_pairs:
-        move_or_copy_pair(image_path, label_path, test_images_dir, test_labels_dir, args.copy)
-
-    print(f"Updated validation split at {val_images_dir.parent}")
-    print(f"Updated test split at {test_images_dir.parent}")
+    split_project(
+        workspace_root=args.workspace_root,
+        project=args.project,
+        image_type=args.image_type,
+        label_image_type=args.label_image_type,
+        val_ratio=args.val_ratio,
+        test_ratio=args.test_ratio,
+        seed=args.seed,
+        allow_missing_labels_as_background=args.allow_missing_labels_as_background,
+        execute=args.execute,
+    )
 
 
 if __name__ == "__main__":

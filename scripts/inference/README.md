@@ -1,8 +1,10 @@
-# Inference Scripts
+# Inference Commands
 
-`deploy_detect.py` runs Ultralytics prediction. `benchmark_pipeline.py` measures preprocessing, model, and full-pipeline throughput. `infer_pipeline.py` contains shared crop-and-detect functions.
+`infer_pipeline.py` shares the exact crop/enhance implementation used to prepare training data.
 
 ```bash
-python3 scripts/inference/deploy_detect.py --weights model.pt --source image.jpg
-python3 scripts/inference/benchmark_pipeline.py --weights model.pt --source data/raw/session --device 0
+python3 scripts/inference/benchmark_pipeline.py pin_f --train-run yolo26n --device 0
+python3 scripts/inference/deploy_detect.py pin_f --train-run yolo26n --source image.jpg
 ```
+
+Benchmark output is written to `runs/<project>/benchmark/`; deployment predictions use `runs/<project>/predict/`.

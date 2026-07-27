@@ -74,8 +74,8 @@ ENV PATH=/home/$USERNAME/.local/bin:/home/$USERNAME/bin:$PATH
 # Together with .bashrc, this allows invoking executables in the same shell after installing to either location
 RUN mkdir /home/$USERNAME/bin
 RUN mkdir -p /home/$USERNAME/.local/bin
-RUN printf '\n# Load workspace runtime environment when available.\nif [ -f /workspace/scripts/runtime/print_container_shell_env.py ]; then\n    eval "$(/usr/bin/python3 /workspace/scripts/runtime/print_container_shell_env.py 2>/dev/null || true)"\nfi\n' >> /home/$USERNAME/.bashrc
-RUN printf '\n# Load workspace runtime environment when available.\nif [ -f /workspace/scripts/runtime/print_container_shell_env.py ]; then\n    eval "$(/usr/bin/python3 /workspace/scripts/runtime/print_container_shell_env.py 2>/dev/null || true)"\nfi\n' >> /home/$USERNAME/.profile
+RUN printf '\n# Load workspace runtime environment when available.\nif [ -f /workspace/scripts/workflow.py ]; then\n    eval "$(/usr/bin/python3 /workspace/scripts/workflow.py --print-shell-env 2>/dev/null || true)"\nfi\n' >> /home/$USERNAME/.bashrc
+RUN printf '\n# Load workspace runtime environment when available.\nif [ -f /workspace/scripts/workflow.py ]; then\n    eval "$(/usr/bin/python3 /workspace/scripts/workflow.py --print-shell-env 2>/dev/null || true)"\nfi\n' >> /home/$USERNAME/.profile
 
 # Create cache directories with correct ownership to avoid permission issues after volume mount
 RUN mkdir -p /home/$USERNAME/.cache/pip

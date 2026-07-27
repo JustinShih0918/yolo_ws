@@ -1,11 +1,17 @@
-# Dataset Scripts
+# Dataset Commands
 
-Commands for YOLO-ready folders under `data/<project>/`.
+All commands take a project name and default to a read-only validation summary. Add `--execute` only after reviewing it.
 
 ```bash
-python3 scripts/dataset/init_project.py pin_f --names pin
-python3 scripts/dataset/prepare_dataset.py --dataset pin_f
-python3 scripts/dataset/split_dataset.py --dataset pin_f --val-ratio 0.1 --test-ratio 0.1
+python3 scripts/dataset/split_dataset.py pin_f --image-type crop
+python3 scripts/dataset/split_dataset.py pin_f --image-type crop --execute
+
+python3 scripts/dataset/mix_dataset.py pin_mix pin_f pin_n
+python3 scripts/dataset/mix_dataset.py pin_mix pin_f pin_n --execute
+python3 scripts/dataset/mix_dataset.py pin_mix pin_f pin_n --ratios 0.1 0.2 --seed 42 --execute
+
+python3 scripts/dataset/change_data_type.py pin_f crop_enhance
+python3 scripts/dataset/change_data_type.py pin_f crop_enhance --execute
 ```
 
-Add `--execute` to destructive import/split commands only after reviewing their dry-run summary. `yolo_project.py` is a shared helper, not a command.
+Splitting uses a seeded shuffle, copies paired images/labels into `data/<project>/dataset/`, and records the exact assignment in `manifest.json`. Mixing requires an initialized empty destination and rejects class or filename conflicts. Use `--ratios` to provide one sampling fraction per source in the same order; sampling is deterministic with `--seed`, and omitting ratios copies every source file. Files sharing a stem are sampled together so raw images, crops, enhancements, and labels remain aligned. Image-type changes preserve split membership and labels while validating label geometry.

@@ -10,20 +10,35 @@ _SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from runtime.container_runtime import configure_container_runtime  # noqa: E402
+from workflow import (  # noqa: E402
+    configure_container_runtime,
+    default_workspace_root,
+    require_project,
+    resolve_weights,
+    validate_component,
+)
+
+
+# User-adjustable deployment defaults. CLI flags may override these values.
+DEFAULT_IMAGE_SIZE = 192
+DEFAULT_CONFIDENCE = 0.25
+DEFAULT_IOU = 0.7
+DEFAULT_DEVICE = "0"
+DEFAULT_RUN_NAME = "predict"
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run YOLO inference for deployment targets.")
-    parser.add_argument("--workspace-root", type=Path, default=Path(__file__).resolve().parents[2])
-    parser.add_argument("--weights", required=True, help="Path to a YOLO .pt model.")
+    parser.add_argument("project", help="Project that owns the model and prediction output.")
+    parser.add_argument("--workspace-root", type=Path, default=default_workspace_root())
+    parser.add_argument("--train-run", default=None)
+    parser.add_argument("--weights", type=Path, default=None, help="Explicit YOLO .pt model override.")
     parser.add_argument("--source", required=True, help="Image, directory, video file, stream URL, or camera index.")
-    parser.add_argument("--imgsz", type=int, default=192)
-    parser.add_argument("--conf", type=float, default=0.25)
-    parser.add_argument("--iou", type=float, default=0.7)
-    parser.add_argument("--device", default="0", help="Use '0' for the first GPU or 'cpu' for CPU fallback.")
-    parser.add_argument("--project", default="runs/deploy")
-    parser.add_argument("--name", default="predict")
+    parser.add_argument("--imgsz", type=int, default=DEFAULT_IMAGE_SIZE)
+    parser.add_argument("--conf", type=float, default=DEFAULT_CONFIDENCE)
+    parser.add_argument("--iou", type=float, default=DEFAULT_IOU)
+    parser.add_argument("--device", default=DEFAULT_DEVICE, help="Use '0' for the first GPU or 'cpu' for CPU fallback.")
+    parser.add_argument("--name", default=DEFAULT_RUN_NAME)
     parser.add_argument("--exist-ok", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--save-txt", action="store_true")
     parser.add_argument("--save-conf", action="store_true")
@@ -34,19 +49,21 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    workspace_root = args.workspace_root.resolve()
-    configure_container_runtime(workspace_root)
+    validate_component(args.name, "prediction run name")
+    paths = require_project(args.workspace_root, args.project)
+    weights = resolve_weights(paths, args.train_run, args.weights)
+    configure_container_runtime(paths.workspace)
 
     from ultralytics import YOLO
 
-    model = YOLO(args.weights)
+    model = YOLO(str(weights))
     results = model.predict(
         source=args.source,
         imgsz=args.imgsz,
         conf=args.conf,
         iou=args.iou,
         device=args.device,
-        project=args.project,
+        project=str(paths.runs / "predict"),
         name=args.name,
         exist_ok=args.exist_ok,
         save=True,

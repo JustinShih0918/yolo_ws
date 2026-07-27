@@ -1,184 +1,185 @@
-# YOLO Training Guide
+# YOLO Workspace Guide
 
-This project is intended to run inside the Linux container with the workspace mounted at:
+This workflow runs inside the `yolo_ws` Linux container with the repository mounted at `/workspace`.
 
-```text
-/workspace
-```
+## Start the container
 
-## Project structure
-
-Use this dataset layout, with an optional project-name folder so multiple datasets can live side by side:
-
-```text
-data/
-  <project>/          # e.g. pin_f — pass it as --dataset <project>
-    train/
-      images/
-      labels/
-    val/
-      images/
-      labels/
-    test/
-      images/
-      labels/
-```
-
-Every script accepts `--dataset <project>` to select `data/<project>/...`. When it is
-given, the generated config is written to `data/<project>/dataset.yaml`. Omit
-`--dataset` to keep the legacy flat `data/{train,val,test}` layout with `dataset.yaml`
-at the workspace root.
-
-### Two YAML files, one source of truth
-
-Each dataset has two config files with different roles — do not confuse them:
-
-| File | Who writes it | Purpose |
-|------|---------------|---------|
-| `data/<project>/data.yaml` | **You** (hand-edit) | Class metadata. Set `nc` and `names` here. |
-| `data/<project>/dataset.yaml` | `prepare_dataset.py` (auto) | The config Ultralytics trains on. **Do not edit** — it is regenerated. |
-
-`prepare_dataset.py` reads the class `names` from `data/<project>/data.yaml` and copies
-them into the generated `dataset.yaml`. So to rename or add a class, edit `data.yaml`
-and re-run `prepare_dataset.py`. The generated `dataset.yaml` looks like:
-
-```yaml
-path: .
-train: data/<project>/train/images
-val: data/<project>/val/images
-test: data/<project>/test/images
-nc: 1
-names:
-  0: pin
-```
-
-> **Pitfall:** keep exactly one `data.yaml` per dataset, at `data/<project>/data.yaml`.
-> A CVAT/Roboflow export ships its own `data.yaml`; if it lands somewhere else (e.g.
-> `data/<project>/train/data.yaml`) it becomes a stray, conflicting source of class
-> names. Delete the stray and put the correct `names` in the top-level `data.yaml`.
-> Also make sure you actually replaced the scaffold default (`class_0`) with your real
-> class name — an unedited `data.yaml` will silently train on `class_0`.
-
-## Container workflow
-
-Start the container from Windows PowerShell:
+From Windows PowerShell:
 
 ```powershell
 docker compose -f docker\compose.yaml up -d --build
 docker exec -it yolo_ws /bin/bash
 ```
 
-All remaining commands below are meant to run inside the container from `/workspace`.
+Run every remaining command from `/workspace` inside that container.
 
-## Commands
+## Project layout
 
-Create the folder structure for a new project (makes
-`data/<project>/{train,val,test}/{images,labels}` and a starter `data.yaml`):
-
-```bash
-python3 scripts/dataset/init_project.py pin_f --names pin
-```
-
-Then drop your images and YOLO label `.txt` files into the matching
-`data/pin_f/<split>/{images,labels}` folders.
-
-Refresh `dataset.yaml` from the current folder layout (add `--dataset <project>` to
-target `data/<project>`):
-
-```bash
-python3 scripts/dataset/prepare_dataset.py --dataset pin_f
-```
-
-If some images are background samples (no objects) and therefore have no label file,
-add `--fill-background-labels` to write an empty `.txt` label for each unpaired image.
-An empty label file is how YOLO marks an image as background. Run this before
-splitting so `split_dataset.py` finds a label for every image:
-
-```bash
-python3 scripts/dataset/prepare_dataset.py --dataset pin_f --fill-background-labels
-```
-
-Split a prepared training set into validation and test sets:
-
-```bash
-python3 scripts/dataset/split_dataset.py --dataset pin_f --val-ratio 0.1 --test-ratio 0.1
-python3 scripts/dataset/split_dataset.py --dataset pin_f --val-ratio 0.1 --test-ratio 0.1 --execute
-python3 scripts/dataset/prepare_dataset.py --dataset pin_f
-```
-
-The first command is a **dry run** — it only prints the plan and moves nothing.
-`split_dataset.py` requires `--execute` to actually move paired files from
-`data/<project>/train` into `val` and `test`. If you skip `--execute`, everything
-stays in `train/` and `val`/`test` will still show `0 images`.
-
-`split_dataset.py` also requires every train image to have a matching label file. If
-some images are background samples with no objects, give them empty label files first
-(see below), otherwise the split fails with `Missing label for train image: ...`.
-
-Import a CVAT YOLO export after you place or locate the raw images:
-
-```bash
-python3 scripts/dataset/import_cvat_yolo.py --dataset pin_f --export-root tmp --images-source /path/to/raw/images --execute
-python3 scripts/dataset/prepare_dataset.py --dataset pin_f
-```
-
-If the export intentionally includes background images with no objects, you can write empty label files for them during import:
-
-```bash
-python3 scripts/dataset/import_cvat_yolo.py --dataset pin_f --export-root tmp --images-source /path/to/raw/images --execute --write-empty-labels-for-missing
-```
-
-Download pretrained weights:
-
-```bash
-python3 scripts/training/download_weights.py
-```
-
-Download specific checkpoints:
-
-```bash
-python3 scripts/training/download_weights.py --models yolo26n.pt yolov8n.pt yolov8s.pt
-```
-
-Downloaded checkpoints are copied into:
+Every operation belongs to a named project:
 
 ```text
-models/
-  pretrained/
+data/<project>/
+  raw/                 # untouched camera frames placed here manually
+  crop/                # unenhanced 180x180 crops
+  crop_enhance/        # enhanced crops
+  labels/              # flat YOLO .txt labels placed here manually
+  bbox/                # optional crop-window previews
+  dataset/
+    train/{images,labels}/
+    val/{images,labels}/
+    test/{images,labels}/
+    data.yaml
+    manifest.json
+
+runs/<project>/
+  train/
+  test/
+  eval/
+  benchmark/
 ```
 
-Train with YOLO26:
+`dataset/data.yaml` is the only YOLO metadata file. `init_project.py` creates it, and dataset rebuilding preserves its class names. `manifest.json` is generated by `split_dataset.py`; do not edit it manually.
+
+## 1. Initialize and preprocess
 
 ```bash
-python3 scripts/training/train_yolo.py --dataset pin_f --model models/pretrained/yolo26n.pt --epochs 100 --imgsz 192 --batch 16 --name pin_experiment
+python3 scripts/init_project.py pin_f --names pin
 ```
 
-Train with YOLOv8:
+Place the project's original camera images in `data/pin_f/raw/`. Filenames must contain the center metadata expected by `preprocess.py`, for example:
+
+```text
+20260530_000002_886172_x1070_y682_w67_h78_needle1345_hole4443.jpg
+```
+
+Generate both crop types:
 
 ```bash
-python3 scripts/training/train_yolo.py --dataset pin_f --model models/pretrained/yolov8n.pt --epochs 100 --imgsz 192 --batch 16 --name pin_v8_experiment
+python3 scripts/preprocess/preprocess.py pin_f
 ```
 
-Validate (use the same `--imgsz` you trained with, or detections collapse). By
-default the results are written next to the model, at
-`runs/train/pin_experiment/val`:
+The same pass also detects bright empty holes in each raw frame. It adds selected 180x180 background crops directly to both `crop/` and `crop_enhance/`, using names such as `<raw-stem>_empty01_x123_y456.png`. Detection is enabled by default and `--empty-ratio 0.1` limits the selected empty crops to `floor(raw image count * 0.1)`. Selection is reproducible with the default `--empty-seed 42`. Use `--no-empty-holes` when only the filename-directed crop is wanted. Ratio, seed, threshold, component-size, morphology, and per-image limit flags are listed by `--help` and their defaults are grouped at the top of `preprocess.py`.
+
+To also regenerate crop-window previews in `data/pin_f/bbox/`:
 
 ```bash
-python3 scripts/training/validate_yolo.py --dataset pin_f --weights runs/train/pin_experiment/weights/best.pt --imgsz 192
+python3 scripts/preprocess/preprocess.py pin_f --bbox
 ```
 
-Test (results land in `runs/train/pin_experiment/test`):
+The default enhancement is `global_stretch`. Other available methods can be selected with `--method`. In bbox previews, the normal crop is red and detected empty-hole crops are yellow.
+
+## 2. Label in CVAT and split
+
+Upload the images you intend to label, normally `data/pin_f/crop/`, to CVAT. Export YOLO detection label text files and place the `.txt` files directly in:
+
+```text
+data/pin_f/labels/
+```
+
+No CVAT import script is used. Each positive-image label must have the same stem as its image. The generated `_empty...` crops are background examples and do not need manual labels.
+
+Preview the deterministic randomized split, then execute it:
 
 ```bash
-python3 scripts/training/test_yolo.py --dataset pin_f --weights runs/train/pin_experiment/weights/best.pt --imgsz 192
+python3 scripts/dataset/split_dataset.py pin_f --image-type crop --val-ratio 0.1 --test-ratio 0.1
+python3 scripts/dataset/split_dataset.py pin_f --image-type crop --val-ratio 0.1 --test-ratio 0.1 --execute
 ```
 
-Override the output location with `--project`/`--name` if you want them elsewhere.
+The source images and flat labels are never moved. The generated dataset is staged and replaced atomically. Missing or orphan labels stop the command. After reviewing the detected empty crops, include them by adding `--allow-missing-labels-as-background`; this creates empty YOLO labels in the generated dataset without modifying the flat `labels/` folder:
 
-## Notes
+```bash
+python3 scripts/dataset/split_dataset.py pin_f --image-type crop \
+  --allow-missing-labels-as-background --execute
+```
 
-- Use `python3` inside the container.
-- Run commands from `/workspace`.
-- If your network requires a custom CA certificate, place it at `docker/certs/<name>.crt` or `certs/<name>.crt`. The container runtime merges it into `/workspace/.certs/ca-certificates.crt` and exports `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, and `NODE_EXTRA_CA_CERTS` for tools such as Python, `curl`, and `claude`.
+If labels were authored against raw images, declare that explicitly:
 
-下禮拜三提規格
+```bash
+python3 scripts/dataset/split_dataset.py pin_f --image-type raw --label-image-type raw --execute
+```
+
+## 3. Mix projects or change image type
+
+Initialize an empty destination before mixing:
+
+```bash
+python3 scripts/init_project.py pin_mix --names pin
+python3 scripts/dataset/mix_dataset.py pin_mix pin_f pin_n
+python3 scripts/dataset/mix_dataset.py pin_mix pin_f pin_n --execute
+python3 scripts/dataset/split_dataset.py pin_mix --image-type crop --execute
+```
+
+Mixing copies `raw`, `crop`, `crop_enhance`, and `labels`; it does not copy source train/val/test splits. Class mismatches, non-empty destinations, and filename collisions fail before writing.
+
+Switch an existing dataset to enhanced images without changing its split or labels:
+
+```bash
+python3 scripts/dataset/change_data_type.py pin_f crop_enhance
+python3 scripts/dataset/change_data_type.py pin_f crop_enhance --execute
+```
+
+Arbitrary safe project-local preprocessing folder names are supported. A dimension change from the label image basis is rejected unless `--allow-size-change` is explicitly supplied and the labels are known to remain valid.
+
+## 4. Download and train
+
+```bash
+python3 scripts/training/download_weights.py --models yolo26n.pt yolo26s.pt
+
+python3 scripts/training/train_yolo.py pin_f \
+  --model models/pretrained/yolo26n.pt \
+  --epochs 100 --imgsz 192 --batch 16 --name yolo26n
+```
+
+Training output is written to `runs/pin_f/train/yolo26n/`. Keep the same `--imgsz` for validation and testing.
+
+## 5. Validate and test
+
+Validate the model's own validation split:
+
+```bash
+python3 scripts/training/validate_yolo.py pin_f --train-run yolo26n --imgsz 192
+```
+
+Test its own test split:
+
+```bash
+python3 scripts/training/test_yolo.py pin_f --train-run yolo26n --imgsz 192
+```
+
+Test all labeled enhanced crops from another project:
+
+```bash
+python3 scripts/training/test_yolo.py pin_f --train-run yolo26n \
+  --target-project pin_n --image-type crop_enhance --imgsz 192
+```
+
+Combine multiple target projects into one metric set by repeating `--target-project`:
+
+```bash
+python3 scripts/training/test_yolo.py pin_f --train-run yolo26n \
+  --target-project pin_n --target-project pin_mix --image-type crop
+```
+
+Outputs land under `runs/pin_f/test/pin_n__pin_mix/yolo26n/`. Cross testing uses temporary copies and never modifies source projects. `--weights path/to/model.pt` may replace `--train-run` when testing an external checkpoint.
+
+## 6. Benchmark and deploy
+
+Benchmark the full raw-frame preprocessing and detection pipeline:
+
+```bash
+python3 scripts/inference/benchmark_pipeline.py pin_f --train-run yolo26n --device 0
+```
+
+It reads `data/pin_f/raw/` by default and writes JSON under `runs/pin_f/benchmark/`.
+
+Run deployment prediction:
+
+```bash
+python3 scripts/inference/deploy_detect.py pin_f --train-run yolo26n --source image.jpg
+```
+
+## Container notes
+
+- Use `python3` and run from `/workspace`.
+- CPU fallback uses `--device cpu`; the first GPU uses `--device 0`.
+- If the network requires a custom CA, place a `.crt` file in `docker/certs/`. The shared workflow helper merges it into `/workspace/.certs/ca-certificates.crt` when the container shell starts.

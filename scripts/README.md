@@ -1,14 +1,13 @@
 # Script Categories
 
-Run commands from `/workspace` inside the container.
+Run commands from `/workspace` inside the Docker container.
 
-| Category | Purpose |
+| Command/category | Purpose |
 |---|---|
-| [`dataset/`](dataset/README.md) | Create, import, inspect, split, and validate YOLO datasets. |
-| [`preprocess/`](preprocess/README.md) | Crop and enhance raw frames, mine empty holes, and assemble datasets. |
-| [`training/`](training/README.md) | Download weights, train detectors, and evaluate val/test splits. |
-| [`inference/`](inference/README.md) | Run deployment inference and benchmark the full pipeline. |
-| [`analysis/`](analysis/README.md) | Diagnose differences between prepared datasets. |
-| [`runtime/`](runtime/README.md) | Shared container environment and certificate helpers. |
+| `init_project.py` | Create one project's complete data and run layout. |
+| [`preprocess/`](preprocess/README.md) | Produce normal and empty-hole crops, enhanced crops, and optional crop-window previews. |
+| [`dataset/`](dataset/README.md) | Randomly split, mix, and switch project image types. |
+| [`training/`](training/README.md) | Download weights, train, validate, and test detectors. |
+| [`inference/`](inference/README.md) | Deploy and benchmark the shared preprocessing/detection pipeline. |
 
-Generated outputs belong under `runs/`; raw source frames under `data/raw/` are read-only.
+`workflow.py` is the shared internal path, metadata, atomic-install, and container-environment helper.

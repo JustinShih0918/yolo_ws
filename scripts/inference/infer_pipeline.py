@@ -5,8 +5,8 @@ brightening, from scripts/preprocess/preprocess.py) -> YOLO detect on the crop.
 Used by scripts/inference/benchmark_pipeline.py and live-deployment commands.
 
 The crop center normally comes from an upstream detector; since that stage isn't
-built yet, load_and_crop() falls back to the filename-encoded ground-truth center
-(the same source preprocess.py's own training/batch path uses).
+built yet, ``load_and_crop`` uses the filename-encoded center from a project's
+``raw/`` frames (the same source used by preprocessing).
 """
 
 from __future__ import annotations

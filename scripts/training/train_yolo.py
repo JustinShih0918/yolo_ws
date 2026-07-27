@@ -1,4 +1,4 @@
-"""Train a standard Ultralytics YOLO detector."""
+"""Train an Ultralytics detector for one initialized project."""
 
 from __future__ import annotations
 
@@ -10,95 +10,64 @@ _SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from dataset.yolo_project import (  # noqa: E402
-    load_dataset_layout,
-    resolve_data_root,
-    resolve_dataset_yaml_path,
-    summarize_layout,
-    write_dataset_yaml,
+from workflow import (  # noqa: E402
+    configure_container_runtime,
+    default_workspace_root,
+    require_project,
+    validate_component,
+    validate_dataset,
 )
-from runtime.container_runtime import configure_container_runtime  # noqa: E402
+
+
+# User-adjustable training defaults. CLI flags may override these values.
+DEFAULT_MODEL = "models/pretrained/yolo26n.pt"
+DEFAULT_RUN_NAME = "experiment"
+DEFAULT_EPOCHS = 100
+DEFAULT_IMAGE_SIZE = 192
+DEFAULT_BATCH_SIZE = 16
+DEFAULT_WORKERS = 0
+DEFAULT_DEVICE = None
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Train an Ultralytics YOLO model on the current dataset layout."
-    )
-    parser.add_argument(
-        "--workspace-root",
-        type=Path,
-        default=Path(__file__).resolve().parents[2],
-    )
-    parser.add_argument("--data-root", type=Path, default=Path("data"))
-    parser.add_argument(
-        "--dataset",
-        default=None,
-        help="Project-name folder under data-root (data/<dataset>/...).",
-    )
-    parser.add_argument(
-        "--data",
-        type=Path,
-        default=None,
-        help="dataset.yaml to write/use (defaults per dataset).",
-    )
-    parser.add_argument("--model", default="yolo26n.pt")
-    parser.add_argument("--epochs", type=int, default=100)
-    parser.add_argument("--imgsz", type=int, default=192)
-    parser.add_argument("--batch", type=int, default=16)
-    parser.add_argument("--workers", type=int, default=0)
-    parser.add_argument("--device", default=None)
-    parser.add_argument("--project", default="runs/train")
-    parser.add_argument("--name", default="experiment")
-    parser.add_argument("--exist-ok", action="store_true")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("project")
+    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--name", default=DEFAULT_RUN_NAME)
+    parser.add_argument("--epochs", type=int, default=DEFAULT_EPOCHS)
+    parser.add_argument("--imgsz", type=int, default=DEFAULT_IMAGE_SIZE)
+    parser.add_argument("--batch", type=int, default=DEFAULT_BATCH_SIZE)
+    parser.add_argument("--workers", type=int, default=DEFAULT_WORKERS)
+    parser.add_argument("--device", default=DEFAULT_DEVICE)
+    parser.add_argument("--exist-ok", action=argparse.BooleanOptionalAction, default=False)
+    parser.add_argument("--workspace-root", type=Path, default=default_workspace_root())
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-
-    workspace_root = args.workspace_root.resolve()
-    data_root = resolve_data_root(
-        workspace_root,
-        args.data_root,
-        args.dataset,
-    )
-    data_path = resolve_dataset_yaml_path(
-        workspace_root,
-        data_root,
-        args.data,
-        args.dataset,
-    )
-    configure_container_runtime(workspace_root)
+    validate_component(args.name, "training run name")
+    paths = require_project(args.workspace_root, args.project)
+    counts = validate_dataset(paths)
+    configure_container_runtime(paths.workspace)
 
     from ultralytics import YOLO
 
-    layout = load_dataset_layout(
-        workspace_root=workspace_root,
-        data_root=data_root,
-    )
-    write_dataset_yaml(
-        workspace_root=workspace_root,
-        layout=layout,
-        output_path=data_path,
-    )
-    for line in summarize_layout(layout):
-        print(line)
-
+    print("Dataset: " + ", ".join(f"{split}={count}" for split, count in counts.items()))
     model = YOLO(args.model)
-    train_kwargs = {
-        "data": str(data_path),
+    kwargs = {
+        "data": str(paths.data_yaml),
         "epochs": args.epochs,
         "imgsz": args.imgsz,
         "batch": args.batch,
         "workers": args.workers,
-        "project": args.project,
+        "project": str(paths.runs / "train"),
         "name": args.name,
         "exist_ok": args.exist_ok,
     }
     if args.device:
-        train_kwargs["device"] = args.device
-
-    results = model.train(**train_kwargs)
+        kwargs["device"] = args.device
+    results = model.train(**kwargs)
     save_dir = getattr(results, "save_dir", None)
     if save_dir:
         print(f"Training artifacts saved to {save_dir}")

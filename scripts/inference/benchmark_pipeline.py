@@ -8,9 +8,8 @@ Measures three stages over a fixed number of frames (after a warmup period):
 
 Usage
 -----
-    python3 scripts/inference/benchmark_pipeline.py \\
-        --weights runs/detect/runs/train/pin_n_0702/weights/best.pt \\
-        --source data/raw/0702_n --n 200 --device 0
+    python3 scripts/inference/benchmark_pipeline.py pin_n_0702 \\
+        --train-run yolo26n --n 200 --device 0
 """
 
 from __future__ import annotations
@@ -26,25 +25,40 @@ _SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from runtime.container_runtime import configure_container_runtime  # noqa: E402
+from workflow import (  # noqa: E402
+    configure_container_runtime,
+    default_workspace_root,
+    require_project,
+    resolve_weights,
+    validate_component,
+)
 from infer_pipeline import DEFAULT_METHOD, load_and_crop, run_detection  # noqa: E402
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
+# User-adjustable benchmark defaults. CLI flags may override these values.
+DEFAULT_IMAGE_SIZE = 192
+DEFAULT_CONFIDENCE = 0.25
+DEFAULT_IOU = 0.7
+DEFAULT_DEVICE = "0"
+DEFAULT_FRAME_COUNT = 200
+DEFAULT_WARMUP_COUNT = 20
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--workspace-root", type=Path, default=Path(__file__).resolve().parents[2])
-    parser.add_argument("--weights", required=True, help="Path to a YOLO .pt model.")
-    parser.add_argument("--source", required=True, type=Path, help="Directory of raw frames, e.g. data/raw/0702_n.")
+    parser.add_argument("project", help="Project that owns the source frames and benchmark output.")
+    parser.add_argument("--workspace-root", type=Path, default=default_workspace_root())
+    parser.add_argument("--train-run", default=None)
+    parser.add_argument("--weights", type=Path, default=None, help="Explicit YOLO .pt model override.")
+    parser.add_argument("--source", type=Path, default=None, help="Defaults to data/<project>/raw.")
     parser.add_argument("--method", default=DEFAULT_METHOD, help=f"Brightening method. Default: {DEFAULT_METHOD}")
-    parser.add_argument("--imgsz", type=int, default=192)
-    parser.add_argument("--conf", type=float, default=0.25)
-    parser.add_argument("--iou", type=float, default=0.7)
-    parser.add_argument("--device", default="0", help="Use '0' for GPU or 'cpu' for CPU fallback.")
-    parser.add_argument("--n", type=int, default=200, help="Number of timed frames per stage.")
-    parser.add_argument("--warmup", type=int, default=20, help="Untimed warmup frames before timing starts.")
-    parser.add_argument("--project", default="runs/benchmark")
+    parser.add_argument("--imgsz", type=int, default=DEFAULT_IMAGE_SIZE)
+    parser.add_argument("--conf", type=float, default=DEFAULT_CONFIDENCE)
+    parser.add_argument("--iou", type=float, default=DEFAULT_IOU)
+    parser.add_argument("--device", default=DEFAULT_DEVICE, help="Use '0' for GPU or 'cpu' for CPU fallback.")
+    parser.add_argument("--n", type=int, default=DEFAULT_FRAME_COUNT, help="Number of timed frames per stage.")
+    parser.add_argument("--warmup", type=int, default=DEFAULT_WARMUP_COUNT, help="Untimed warmup frames before timing starts.")
     parser.add_argument("--name", default=None, help="Defaults to a timestamp.")
     return parser.parse_args()
 
@@ -81,12 +95,17 @@ def summarize(latencies_ms: list[float]) -> dict[str, float]:
 
 def main() -> None:
     args = parse_args()
-    workspace_root = args.workspace_root.resolve()
-    configure_container_runtime(workspace_root)
+    paths = require_project(args.workspace_root, args.project)
+    weights = resolve_weights(paths, args.train_run, args.weights)
+    configure_container_runtime(paths.workspace)
 
     from ultralytics import YOLO
 
-    source_dir = args.source if args.source.is_absolute() else workspace_root / args.source
+    if args.source is None:
+        source_dir = paths.raw
+    else:
+        source_dir = args.source if args.source.is_absolute() else paths.workspace / args.source
+        source_dir = source_dir.resolve()
     if not source_dir.is_dir():
         raise SystemExit(f"Source directory does not exist: {source_dir}")
 
@@ -98,7 +117,7 @@ def main() -> None:
     warmup_frames = frames[: args.warmup]
     timed_frames = frames[args.warmup :]
 
-    model = YOLO(args.weights)
+    model = YOLO(str(weights))
 
     for path in warmup_frames:
         crop, _ = load_and_crop(path, method=args.method)
@@ -129,7 +148,8 @@ def main() -> None:
         full_latencies_ms.append((time.perf_counter() - start) * 1000.0)
 
     results = {
-        "weights": str(args.weights),
+        "project": paths.name,
+        "weights": str(weights),
         "source": str(source_dir),
         "method": args.method,
         "imgsz": args.imgsz,
@@ -147,7 +167,8 @@ def main() -> None:
         print(f"{stage:<14}{s['fps']:>10.1f}{s['mean_ms']:>10.2f}{s['median_ms']:>12.2f}{s['p95_ms']:>10.2f}")
 
     name = args.name or time.strftime("%Y%m%d_%H%M%S")
-    out_dir = workspace_root / args.project / name
+    validate_component(name, "benchmark run name")
+    out_dir = paths.runs / "benchmark" / name
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / "results.json"
     out_path.write_text(json.dumps(results, indent=2), encoding="utf-8")
