@@ -10,3 +10,7 @@ reports/
 py39/**
 *.7z
 .venv/**
+test_ws/**
+ref/**
+docs/
+experiments/
